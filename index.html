@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Enhance Admin</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; background: #faf7f2; color: #2b1d0e; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  th, td { border-bottom: 1px solid #e5dccd; padding: 8px; text-align: left; font-size: 14px; }
+  th { background: #8b5a2b; color: #fff; }
+  button { background: #8b5a2b; color: #fff; border: 0; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+  input { padding: 8px; margin: 4px 0; width: 260px; }
+  .hidden { display: none; }
+  .err { color: #b00020; }
+</style>
+</head>
+<body>
+<h2>Enhance Admin</h2>
+
+<section id="login">
+  <input id="email" type="email" placeholder="Admin email" /><br />
+  <input id="password" type="password" placeholder="Password" /><br />
+  <button id="loginBtn">Login</button>
+  <p id="loginErr" class="err"></p>
+</section>
+
+<section id="dash" class="hidden">
+  <button id="logoutBtn">Logout</button>
+  <table>
+    <thead>
+      <tr><th>Provider</th><th>Phone</th><th>Email</th><th>Name</th><th>Usage</th><th>Created</th><th>Last login</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p><button id="moreBtn" class="hidden">Load more</button></p>
+</section>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
+  import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-functions.js";
+
+  // Firebase Console > Project settings > Web app ka config yahan daalo
+  const app = initializeApp({
+    apiKey: "REPLACE_ME",
+    authDomain: "REPLACE_ME.firebaseapp.com",
+    projectId: "REPLACE_ME",
+    appId: "REPLACE_ME"
+  });
+  const auth = getAuth(app);
+  const listUsers = httpsCallable(getFunctions(app, "asia-south1"), "listUsers");
+
+  let cursor = null;
+  const $ = (id) => document.getElementById(id);
+
+  $("loginBtn").onclick = async () => {
+    $("loginErr").textContent = "";
+    try {
+      await signInWithEmailAndPassword(auth, $("email").value, $("password").value);
+    } catch (e) { $("loginErr").textContent = "Login fail hua."; }
+  };
+  $("logoutBtn").onclick = () => signOut(auth);
+
+  onAuthStateChanged(auth, async (user) => {
+    if (!user) { $("login").classList.remove("hidden"); $("dash").classList.add("hidden"); return; }
+    const token = await user.getIdTokenResult(true);
+    if (token.claims.role !== "admin") {
+      $("loginErr").textContent = "Ye account admin nahi hai.";
+      await signOut(auth);
+      return;
+    }
+    $("login").classList.add("hidden");
+    $("dash").classList.remove("hidden");
+    cursor = null;
+    $("rows").innerHTML = "";
+    loadPage();
+  });
+
+  async function loadPage() {
+    const res = await listUsers({ limit: 50, cursor });
+    for (const u of res.data.users) {
+      const tr = document.createElement("tr");
+      // textContent use kiya hai taaki data se XSS na ho
+      [u.provider, u.phone, u.email, u.displayName, u.usageCount, u.createdAt, u.lastLoginAt]
+        .forEach((v) => { const td = document.createElement("td"); td.textContent = v ?? "-"; tr.appendChild(td); });
+      $("rows").appendChild(tr);
+    }
+    cursor = res.data.nextCursor;
+    $("moreBtn").classList.toggle("hidden", !cursor);
+  }
+  $("moreBtn").onclick = loadPage;
+</script>
+</body>
+</html>
